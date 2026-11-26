@@ -1,0 +1,15 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+# Only the committed environment files are allowed; anything else may hold secrets
+*.tfvars
+!environments/*.tfvars
+*.auto.tfvars
+.DS_Store
