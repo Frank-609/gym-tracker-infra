@@ -16,6 +16,12 @@ SA="${SA:-sttfgymtracker$(openssl rand -hex 3)}"
 TAGS=(owner="Francisco El Halabi" project=gym-tracker environment=prod)
 cd "$(dirname "$0")/.."
 
+# Services the project uses that a new Azure for Students subscription has not turned on yet.
+# Registering a resource provider is free and only has to happen once per subscription.
+for namespace in Microsoft.App Microsoft.KeyVault Microsoft.ManagedIdentity Microsoft.PolicyInsights; do
+  az provider register --namespace "$namespace" --wait
+done
+
 az group create --name "$RG" --location "$LOCATION" --tags "${TAGS[@]}" --output none
 
 az storage account create --name "$SA" --resource-group "$RG" --location "$LOCATION" \
