@@ -76,8 +76,9 @@ resource "azurerm_linux_web_app" "main" {
   }
 
   app_settings = merge(local.app_settings, {
-    WEBSITES_PORT   = "8000"
-    AZURE_CLIENT_ID = azurerm_user_assigned_identity.web.client_id
+    WEBSITES_ENABLE_APP_SERVICE_STORAGE = "false" # the container keeps no files; set by CD too
+    WEBSITES_PORT                       = "8000"
+    AZURE_CLIENT_ID                     = azurerm_user_assigned_identity.web.client_id
   })
 
   lifecycle {
