@@ -41,8 +41,9 @@ are built from the same Docker image. A Docker image is a package that holds the
 everything the code needs to run. GitHub Actions builds this image and stores it in Azure
 Container Registry.
 
-All resources sit inside a private network (a VNet). Storage and Key Vault cannot be reached
-from the internet. The only public entry is the website address, which uses HTTPS.
+The web app and the worker are connected to a private network (a VNet). Storage and Key Vault
+refuse every request that does not come from this network, even one with a valid identity.
+The only public entry is the website address, which uses HTTPS.
 
 The link to the sheet is a secret, so it is kept in Azure Key Vault and never in the code.
 Each app has its own managed identity. Azure uses this identity to let the app read storage

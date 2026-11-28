@@ -47,7 +47,7 @@ variable "sync_schedule" {
 variable "monthly_budget" {
   description = "Monthly budget of the resource group, in the subscription's currency."
   type        = number
-  default     = 30
+  default     = 15
 }
 
 variable "alert_email" {

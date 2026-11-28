@@ -17,11 +17,11 @@ Everything lives in the resource group `rg-gym-tracker-prod`, in Belgium Central
 
 | File | Resources |
 |---|---|
-| `network.tf` | VNet `10.20.0.0/16` with the subnets `snet-app`, `snet-worker` and `snet-data`, one NSG per subnet, private DNS zones |
-| `storage.tf` | Storage account (LRS) with 2 blob containers, 2 queues and 1 table, a lifecycle rule, private endpoints |
-| `security.tf` | Managed identities, Key Vault with a private endpoint, role assignments, Azure Policy assignments |
+| `network.tf` | VNet `10.20.0.0/16` with the subnets `snet-app`, `snet-worker` and `snet-data`, one NSG per subnet, service endpoints, a private DNS zone |
+| `storage.tf` | Storage account (LRS) with 2 blob containers, 2 queues and 1 table, a lifecycle rule, a firewall, a private endpoint for the queue |
+| `security.tf` | Managed identities, Key Vault, role assignments, Azure Policy assignments |
 | `compute.tf` | Container registry, App Service plan and web app, Container Apps environment with two worker jobs |
-| `monitoring.tf` | Log Analytics, Application Insights, availability tests, alerts, budget, portal dashboard |
+| `monitoring.tf` | Log Analytics, Application Insights, a web test, alerts, budget, portal dashboard |
 | `main.tf` | Names, tags, resource group |
 | `variables.tf`, `outputs.tf` | Inputs and outputs |
 | `environments/prod.tfvars` | Settings of the prod environment (no secrets) |
@@ -35,7 +35,8 @@ Everything lives in the resource group `rg-gym-tracker-prod`, in Belgium Central
 - **No secrets in the repository.** The Google Sheet link and the admin token live in Key
   Vault. Terraform never sees them. The apps reach Storage and Key Vault with managed
   identities, and storage account keys are turned off.
-- **Private data.** Storage and Key Vault have no public endpoint. Only the website is public.
+- **Closed data.** Storage and Key Vault refuse every request that does not come from the
+  two subnets. Only the website is public.
 
 ## Deploy from scratch
 
@@ -66,8 +67,8 @@ and Docker.
    terraform apply -var-file=environments/prod.tfvars
    ```
 
-4. Set the two secrets. Key Vault is private, so open it to your own IP address for a
-   moment, set the secrets, then close it again.
+4. Set the two secrets. Key Vault only accepts the two subnets, so let your own IP address
+   in for a moment, set the secrets, then close it again.
 
    ```bash
    terraform apply -var-file=environments/prod.tfvars -var operator_ip=$(curl -s https://api.ipify.org)

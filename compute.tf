@@ -46,7 +46,7 @@ resource "azurerm_linux_web_app" "main" {
   resource_group_name       = azurerm_resource_group.main.name
   service_plan_id           = azurerm_service_plan.main.id
   https_only                = true
-  virtual_network_subnet_id = azurerm_subnet.app.id # private traffic to Storage and Key Vault goes through snet-app
+  virtual_network_subnet_id = azurerm_subnet.app.id # outbound traffic leaves through snet-app
   client_affinity_enabled   = false                 # stateless: any instance can answer
 
   ftp_publish_basic_authentication_enabled       = false
@@ -60,6 +60,7 @@ resource "azurerm_linux_web_app" "main" {
 
   site_config {
     always_on                                     = true
+    vnet_route_all_enabled                        = true # so Storage and Key Vault see the call coming from snet-app
     health_check_path                             = "/health"
     health_check_eviction_time_in_min             = 2
     minimum_tls_version                           = "1.2"

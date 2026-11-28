@@ -5,6 +5,8 @@
 #   Table  sets           one row per logged set, partitioned by week
 # Replication: LRS. The Google Sheet is the source of truth, so everything here can be rebuilt
 # by running a sync; paying for a second zone or region would not protect anything unique.
+# Network: the firewall only lets in the two subnets of the VNet (service endpoints), and the
+# queue has a private endpoint as well.
 
 locals {
   containers = ["raw-snapshots", "reports"]
@@ -24,9 +26,15 @@ resource "azurerm_storage_account" "main" {
   shared_access_key_enabled        = false # managed identities only, no keys to leak
   default_to_oauth_authentication  = true
   allow_nested_items_to_be_public  = false
-  public_network_access_enabled    = false # reachable only through the private endpoints
+  public_network_access_enabled    = true # the firewall below decides who gets in
   cross_tenant_replication_enabled = false
   tags                             = local.tags
+
+  network_rules {
+    default_action             = "Deny"
+    virtual_network_subnet_ids = [azurerm_subnet.app.id, azurerm_subnet.worker.id]
+    bypass                     = ["AzureServices"]
+  }
 
   blob_properties {
     delete_retention_policy {
@@ -82,25 +90,24 @@ resource "azurerm_storage_management_policy" "main" {
   }
 }
 
-# ------------------------------------------------------------------ Private endpoints
-
-resource "azurerm_private_endpoint" "storage" {
-  for_each            = toset(["blob", "queue", "table"])
-  name                = "pe-${azurerm_storage_account.main.name}-${each.key}"
+# The queue also gets a private endpoint: KEDA checks the queue length from the Container Apps
+# platform, outside snet-worker, so the firewall above would refuse it.
+resource "azurerm_private_endpoint" "queue" {
+  name                = "pe-${azurerm_storage_account.main.name}-queue"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
   subnet_id           = azurerm_subnet.data.id
   tags                = local.tags
 
   private_service_connection {
-    name                           = "psc-${each.key}"
+    name                           = "psc-queue"
     private_connection_resource_id = azurerm_storage_account.main.id
-    subresource_names              = [each.key]
+    subresource_names              = ["queue"]
     is_manual_connection           = false
   }
 
   private_dns_zone_group {
     name                 = "default"
-    private_dns_zone_ids = [azurerm_private_dns_zone.zone[each.key].id]
+    private_dns_zone_ids = [azurerm_private_dns_zone.queue.id]
   }
 }

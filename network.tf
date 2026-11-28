@@ -1,9 +1,16 @@
 # One VNet, three subnets:
 #   snet-app     10.20.1.0/24  outbound traffic of the web app (App Service VNet integration)
 #   snet-worker  10.20.2.0/24  Container Apps environment that runs the worker jobs
-#   snet-data    10.20.4.0/24  private endpoints of Storage (blob, queue, table) and Key Vault
-# Storage and Key Vault have no public endpoint: they are only reachable through snet-data.
+#   snet-data    10.20.4.0/24  private endpoint of the storage queue
+# snet-app and snet-worker have service endpoints for Storage and Key Vault. The firewalls of
+# Storage and Key Vault only accept traffic that comes from these two subnets: requests from
+# anywhere else are refused, even with a valid identity.
+# The queue also has a private endpoint, because KEDA (which starts the drain job when a
+# message arrives) runs on the Container Apps platform and not inside snet-worker.
 # The public entry point is the web app's HTTPS address.
+#
+# A private endpoint costs about 0.22 EUR a day, so only the queue has one. Service endpoints
+# are free.
 
 locals {
   address_space = "10.20.0.0/16"
@@ -12,6 +19,7 @@ locals {
     worker = "10.20.2.0/24"
     data   = "10.20.4.0/24"
   }
+  service_endpoints = ["Microsoft.Storage", "Microsoft.KeyVault"]
 }
 
 resource "azurerm_virtual_network" "main" {
@@ -27,6 +35,7 @@ resource "azurerm_subnet" "app" {
   resource_group_name  = azurerm_resource_group.main.name
   virtual_network_name = azurerm_virtual_network.main.name
   address_prefixes     = [local.subnets.app]
+  service_endpoints    = local.service_endpoints
 
   delegation {
     name = "app-service"
@@ -42,6 +51,7 @@ resource "azurerm_subnet" "worker" {
   resource_group_name  = azurerm_resource_group.main.name
   virtual_network_name = azurerm_virtual_network.main.name
   address_prefixes     = [local.subnets.worker]
+  service_endpoints    = local.service_endpoints
 
   delegation {
     name = "container-apps"
@@ -61,6 +71,8 @@ resource "azurerm_subnet" "data" {
 }
 
 # ------------------------------------------------------------------ NSGs (least privilege)
+# Regional service tags keep the rules narrow: Storage.BelgiumCentral is only the storage
+# service of our region, not the whole internet.
 
 resource "azurerm_network_security_group" "app" {
   name                = "nsg-${local.name}-app"
@@ -69,8 +81,8 @@ resource "azurerm_network_security_group" "app" {
   tags                = local.tags
 
   security_rule {
-    name                       = "allow-https-to-data"
-    description                = "Web app reads reports and sets, and queues sync requests, over the private endpoints"
+    name                       = "allow-https-to-queue"
+    description                = "Web app sends Sync now requests to the queue's private endpoint"
     priority                   = 100
     direction                  = "Outbound"
     access                     = "Allow"
@@ -79,6 +91,58 @@ resource "azurerm_network_security_group" "app" {
     source_port_range          = "*"
     destination_address_prefix = local.subnets.data
     destination_port_range     = "443"
+  }
+
+  security_rule {
+    name                       = "allow-https-to-storage"
+    description                = "Web app reads reports and sets"
+    priority                   = 110
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_address_prefix      = local.subnets.app
+    source_port_range          = "*"
+    destination_address_prefix = "Storage.BelgiumCentral"
+    destination_port_range     = "443"
+  }
+
+  security_rule {
+    name                       = "allow-https-to-key-vault"
+    description                = "Web app reads the admin token"
+    priority                   = 120
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_address_prefix      = local.subnets.app
+    source_port_range          = "*"
+    destination_address_prefix = "AzureKeyVault.BelgiumCentral"
+    destination_port_range     = "443"
+  }
+
+  security_rule {
+    name                       = "allow-https-to-monitor"
+    description                = "Web app sends its logs and traces to Application Insights"
+    priority                   = 130
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_address_prefix      = local.subnets.app
+    source_port_range          = "*"
+    destination_address_prefix = "AzureMonitor"
+    destination_port_range     = "443"
+  }
+
+  security_rule {
+    name                       = "deny-other-internet-outbound"
+    description                = "The web app has no reason to call anything else"
+    priority                   = 4000
+    direction                  = "Outbound"
+    access                     = "Deny"
+    protocol                   = "*"
+    source_address_prefix      = "*"
+    source_port_range          = "*"
+    destination_address_prefix = "Internet"
+    destination_port_range     = "*"
   }
 
   security_rule {
@@ -102,8 +166,8 @@ resource "azurerm_network_security_group" "worker" {
   tags                = local.tags
 
   security_rule {
-    name                       = "allow-https-to-data"
-    description                = "Worker writes snapshots, reports and sets, and reads secrets, over the private endpoints"
+    name                       = "allow-https-to-queue"
+    description                = "Worker reads and deletes queue messages through the private endpoint"
     priority                   = 100
     direction                  = "Outbound"
     access                     = "Allow"
@@ -111,6 +175,32 @@ resource "azurerm_network_security_group" "worker" {
     source_address_prefix      = local.subnets.worker
     source_port_range          = "*"
     destination_address_prefix = local.subnets.data
+    destination_port_range     = "443"
+  }
+
+  security_rule {
+    name                       = "allow-https-to-storage"
+    description                = "Worker writes snapshots, reports and sets"
+    priority                   = 110
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_address_prefix      = local.subnets.worker
+    source_port_range          = "*"
+    destination_address_prefix = "Storage.BelgiumCentral"
+    destination_port_range     = "443"
+  }
+
+  security_rule {
+    name                       = "allow-https-to-key-vault"
+    description                = "Worker reads the sheet link"
+    priority                   = 120
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_address_prefix      = local.subnets.worker
+    source_port_range          = "*"
+    destination_address_prefix = "AzureKeyVault.BelgiumCentral"
     destination_port_range     = "443"
   }
 
@@ -162,7 +252,7 @@ resource "azurerm_network_security_group" "data" {
 
   security_rule {
     name                       = "allow-https-from-app-and-worker"
-    description                = "Only the two compute subnets may reach Storage and Key Vault"
+    description                = "Only the two compute subnets may reach the queue's private endpoint"
     priority                   = 100
     direction                  = "Inbound"
     access                     = "Allow"
@@ -202,30 +292,17 @@ resource "azurerm_subnet_network_security_group_association" "data" {
   network_security_group_id = azurerm_network_security_group.data.id
 }
 
-# ------------------------------------------------------------------ Private DNS
-# Inside the VNet, <account>.blob.core.windows.net resolves to the private endpoint's IP.
-
-locals {
-  private_dns_zones = {
-    blob  = "privatelink.blob.core.windows.net"
-    queue = "privatelink.queue.core.windows.net"
-    table = "privatelink.table.core.windows.net"
-    vault = "privatelink.vaultcore.azure.net"
-  }
-}
-
-resource "azurerm_private_dns_zone" "zone" {
-  for_each            = local.private_dns_zones
-  name                = each.value
+# Inside the VNet, <account>.queue.core.windows.net resolves to the private endpoint's IP
+resource "azurerm_private_dns_zone" "queue" {
+  name                = "privatelink.queue.core.windows.net"
   resource_group_name = azurerm_resource_group.main.name
   tags                = local.tags
 }
 
-resource "azurerm_private_dns_zone_virtual_network_link" "link" {
-  for_each              = local.private_dns_zones
-  name                  = "link-${each.key}"
+resource "azurerm_private_dns_zone_virtual_network_link" "queue" {
+  name                  = "link-queue"
   resource_group_name   = azurerm_resource_group.main.name
-  private_dns_zone_name = azurerm_private_dns_zone.zone[each.key].name
+  private_dns_zone_name = azurerm_private_dns_zone.queue.name
   virtual_network_id    = azurerm_virtual_network.main.id
   tags                  = local.tags
 }

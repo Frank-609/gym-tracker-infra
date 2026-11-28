@@ -52,32 +52,13 @@ resource "azurerm_key_vault" "main" {
   soft_delete_retention_days = 7
   tags                       = local.tags
 
-  # Private by default. While secrets are being set, operator_ip opens it to that one address.
-  public_network_access_enabled = var.operator_ip != null
+  # Only the two subnets get in. While secrets are being set, operator_ip adds that one address.
+  public_network_access_enabled = true
   network_acls {
-    default_action = "Deny"
-    bypass         = "AzureServices"
-    ip_rules       = var.operator_ip == null ? [] : [var.operator_ip]
-  }
-}
-
-resource "azurerm_private_endpoint" "vault" {
-  name                = "pe-${azurerm_key_vault.main.name}"
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  subnet_id           = azurerm_subnet.data.id
-  tags                = local.tags
-
-  private_service_connection {
-    name                           = "psc-vault"
-    private_connection_resource_id = azurerm_key_vault.main.id
-    subresource_names              = ["vault"]
-    is_manual_connection           = false
-  }
-
-  private_dns_zone_group {
-    name                 = "default"
-    private_dns_zone_ids = [azurerm_private_dns_zone.zone["vault"].id]
+    default_action             = "Deny"
+    bypass                     = "AzureServices"
+    virtual_network_subnet_ids = [azurerm_subnet.app.id, azurerm_subnet.worker.id]
+    ip_rules                   = var.operator_ip == null ? [] : [var.operator_ip]
   }
 }
 
@@ -152,7 +133,7 @@ resource "azurerm_resource_group_policy_assignment" "allowed_locations" {
 }
 
 # Modify: every resource gets the owner, project and environment tags of its resource group,
-# including resources Azure creates by itself (private endpoint network cards, alert rules...)
+# including resources Azure creates by itself, such as alert rules
 resource "azurerm_resource_group_policy_assignment" "inherit_tag" {
   for_each             = local.tags
   name                 = "inherit-tag-${each.key}"

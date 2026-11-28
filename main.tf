@@ -13,7 +13,7 @@ locals {
   suffix  = random_string.suffix.result
   image   = "${azurerm_container_registry.main.login_server}/${var.project}:bootstrap"
 
-  # Mandatory on every resource (brief: governance)
+  # Required on every resource
   tags = {
     owner       = var.owner
     project     = var.project

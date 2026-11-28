@@ -201,3 +201,33 @@ az containerapp job start --resource-group rg-gym-tracker-prod --name job-gym-tr
 
 The jobs pull the `bootstrap` tag at every run, so they use the new image from their next run.
 Once the CD pipeline runs, every deployment uses an image tagged with its commit instead.
+
+### 12. Cut the cost from about 2.50 to 0.86 EUR a day
+
+Our project budget is 20 USD. We checked the prices with the Azure retail prices API
+(`https://prices.azure.com/api/retail/prices`) and found two items we could cut without
+losing a requirement of the brief:
+
+| Item | Cost per day | Replaced by |
+|---|---|---|
+| Availability web test on `/health`, 5 locations every 5 minutes (0.0006 EUR per call) | 0.86 EUR | The App Service health check metric (`HealthCheckStatus`), which is free |
+| Private endpoints and private DNS zones for blob, table and Key Vault | about 0.70 EUR | Service endpoints on the two compute subnets, and firewalls that only accept these subnets |
+
+The data freshness test now runs from 1 location every 15 minutes (about 0.06 EUR a day), and
+the monthly budget alert went from 30 to 15 EUR. The web app now sends all its outbound
+traffic through `snet-app` (`vnet_route_all_enabled`), so Storage and Key Vault see its calls
+coming from that subnet.
+
+Two steps did not work the first time:
+
+- Azure cannot turn a web test alert into a metric alert in place, so we recreated it:
+
+  ```bash
+  terraform apply -var-file=environments/prod.tfvars -replace=azurerm_monitor_metric_alert.availability
+  ```
+
+- After the change the website and the scheduled sync worked, but "Sync now" did nothing.
+  The Container Apps system logs showed `KEDAScalerFailed` with `403 AuthorizationFailure` on
+  the queue: KEDA checks the queue from the Container Apps platform, not from `snet-worker`,
+  so the new storage firewall refused it. We gave the queue its own private endpoint again
+  (in `snet-data`, with its private DNS zone). That one endpoint costs about 0.23 EUR a day.

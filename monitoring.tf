@@ -1,7 +1,7 @@
 # Logs, traces, alerts, budget and dashboard.
 #   Log Analytics          logs of the web app, the Container Apps environment and Key Vault
 #   Application Insights   requests, exceptions and logs sent by the app (OpenTelemetry)
-#   Alerts                 site unreachable, server errors, slow responses, failed syncs,
+#   Alerts                 site unhealthy, server errors, slow responses, failed syncs,
 #                          data not refreshed (all metric alerts), budget
 
 resource "azurerm_log_analytics_workspace" "main" {
@@ -62,43 +62,25 @@ resource "azurerm_monitor_action_group" "main" {
   }
 }
 
-# Availability: Azure calls /health every 5 minutes from 5 European locations
-resource "azurerm_application_insights_standard_web_test" "health" {
-  name                    = "webtest-${local.name}-health"
-  location                = azurerm_resource_group.main.location
-  resource_group_name     = azurerm_resource_group.main.name
-  application_insights_id = azurerm_application_insights.main.id
-  frequency               = 300
-  timeout                 = 30
-  retry_enabled           = true
-  geo_locations           = ["emea-nl-ams-azr", "emea-gb-db3-azr", "emea-fr-pra-edge", "emea-ch-zrh-edge", "emea-se-sto-edge"]
-  tags                    = local.tags
-
-  request {
-    url = "https://${azurerm_linux_web_app.main.default_hostname}/health"
-  }
-
-  validation_rules {
-    expected_status_code        = 200
-    ssl_check_enabled           = true
-    ssl_cert_remaining_lifetime = 7
-  }
-}
-
+# Availability: App Service calls /health on every instance once a minute (health_check_path in
+# compute.tf). HealthCheckStatus is the share of successful checks. This costs nothing, unlike
+# an Application Insights web test, which costs about 0.0006 EUR per call.
 resource "azurerm_monitor_metric_alert" "availability" {
   name                = "alert-${local.name}-availability"
   resource_group_name = azurerm_resource_group.main.name
-  scopes              = [azurerm_application_insights_standard_web_test.health.id, azurerm_application_insights.main.id]
-  description         = "The website does not answer from at least 2 of the 5 test locations."
+  scopes              = [azurerm_linux_web_app.main.id]
+  description         = "The website fails its health check (/health) for 5 minutes."
   severity            = 1
   frequency           = "PT1M"
   window_size         = "PT5M"
   tags                = local.tags
 
-  application_insights_web_test_location_availability_criteria {
-    web_test_id           = azurerm_application_insights_standard_web_test.health.id
-    component_id          = azurerm_application_insights.main.id
-    failed_location_count = 2
+  criteria {
+    metric_namespace = "Microsoft.Web/sites"
+    metric_name      = "HealthCheckStatus"
+    aggregation      = "Average"
+    operator         = "LessThan"
+    threshold        = 100
   }
 
   action {
@@ -183,7 +165,8 @@ resource "azurerm_monitor_metric_alert" "sync_failures" {
   }
 }
 
-# Stale data: /health/data answers 503 when the last successful sync is over an hour old
+# Stale data: /health/data answers 503 when the last successful sync is over an hour old.
+# One location every 15 minutes: 96 calls a day, about 0.06 EUR.
 resource "azurerm_application_insights_standard_web_test" "data" {
   name                    = "webtest-${local.name}-data"
   location                = azurerm_resource_group.main.location
@@ -192,7 +175,7 @@ resource "azurerm_application_insights_standard_web_test" "data" {
   frequency               = 900
   timeout                 = 30
   retry_enabled           = true
-  geo_locations           = ["emea-nl-ams-azr", "emea-gb-db3-azr", "emea-fr-pra-edge"]
+  geo_locations           = ["emea-nl-ams-azr"]
   tags                    = local.tags
 
   request {
@@ -211,13 +194,13 @@ resource "azurerm_monitor_metric_alert" "stale_data" {
   description         = "No successful sync in the last hour: the dashboard shows old data."
   severity            = 3
   frequency           = "PT5M"
-  window_size         = "PT15M"
+  window_size         = "PT30M"
   tags                = local.tags
 
   application_insights_web_test_location_availability_criteria {
     web_test_id           = azurerm_application_insights_standard_web_test.data.id
     component_id          = azurerm_application_insights.main.id
-    failed_location_count = 2
+    failed_location_count = 1
   }
 
   action {
@@ -323,13 +306,13 @@ resource "azurerm_portal_dashboard" "main" {
               inputs = [{ name = "options", isOptional = true }, { name = "sharedTimeRange", isOptional = true }]
               settings = { content = { options = { chart = {
                 metrics = [{
-                  resourceMetadata    = { id = azurerm_application_insights.main.id }
-                  name                = "availabilityResults/availabilityPercentage"
+                  resourceMetadata    = { id = azurerm_linux_web_app.main.id }
+                  name                = "HealthCheckStatus"
                   aggregationType     = 4
-                  namespace           = "microsoft.insights/components"
-                  metricVisualization = { displayName = "Availability (%)" }
+                  namespace           = "microsoft.web/sites"
+                  metricVisualization = { displayName = "Health check status (%)" }
                 }]
-                title         = "Availability of /health (%)"
+                title         = "Health check of /health (%)"
                 titleKind     = 2
                 visualization = { chartType = 2 }
                 timespan      = { relative = { duration = 86400000 }, showUTCTime = false, grain = 1 }
