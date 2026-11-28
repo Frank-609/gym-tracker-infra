@@ -28,12 +28,19 @@ resource "azurerm_user_assigned_identity" "deploy" {
 
 # GitHub Actions of the app repository, running in its "prod" environment, may sign in as
 # id-...-deploy. No secret is stored in GitHub: the workflow presents a short-lived OIDC token.
+# GitHub puts the numeric IDs of the owner and the repository in the token's subject, so a
+# repository created later with the same name could not use this credential.
 resource "azurerm_federated_identity_credential" "github" {
   name      = "github-${replace(var.github_repository, "/", "-")}-prod"
   parent_id = azurerm_user_assigned_identity.deploy.id
   issuer    = "https://token.actions.githubusercontent.com"
   audience  = ["api://AzureADTokenExchange"]
-  subject   = "repo:${var.github_repository}:environment:prod"
+  subject   = "repo:${local.github_owner}@${var.github_ids.owner}/${local.github_repo}@${var.github_ids.repository}:environment:prod"
+}
+
+locals {
+  github_owner = split("/", var.github_repository)[0]
+  github_repo  = split("/", var.github_repository)[1]
 }
 
 # ------------------------------------------------------------------ Key Vault
