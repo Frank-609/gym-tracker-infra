@@ -186,3 +186,18 @@ Then we checked the result (read-only):
 | `POST /sync` with the right token | Message queued; KEDA started the drain job, which succeeded and refreshed the data |
 | Container Apps system logs in Log Analytics | "Scaling is performed because triggers are active", then "Created 1 jobs" |
 | `az resource list` on `rg-gym-tracker-prod` | All 43 resources carry the owner, project and environment tags |
+
+### 11. Deploy the Live tab and the fixes by hand
+
+The CD pipeline is not connected yet, so the new version of the app went out the same way as
+the first image: build, push with the `bootstrap` tag, restart the web app, run one sync.
+
+```bash
+az acr login --name acrgymtrackerproduor6
+docker buildx build --platform linux/amd64 -t acrgymtrackerproduor6.azurecr.io/gym-tracker:bootstrap --push .
+az webapp restart --resource-group rg-gym-tracker-prod --name app-gym-tracker-prod-uor6
+az containerapp job start --resource-group rg-gym-tracker-prod --name job-gym-tracker-prod-sync
+```
+
+The jobs pull the `bootstrap` tag at every run, so they use the new image from their next run.
+Once the CD pipeline runs, every deployment uses an image tagged with its commit instead.
