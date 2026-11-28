@@ -231,3 +231,21 @@ Two steps did not work the first time:
   the queue: KEDA checks the queue from the Container Apps platform, not from `snet-worker`,
   so the new storage firewall refused it. We gave the queue its own private endpoint again
   (in `snet-data`, with its private DNS zone). That one endpoint costs about 0.23 EUR a day.
+
+### 13. Connect the CD pipeline
+
+The CD workflow of the app repository needs a GitHub environment called `prod` and seven
+repository variables (none of them is a secret). We created them with the GitHub CLI, from
+`terraform output github_variables`:
+
+```bash
+gh api -X PUT repos/Frank-609/gym-tracker-app/environments/prod
+gh variable set ACR_NAME --body <value> --repo Frank-609/gym-tracker-app   # same for the six others
+gh workflow run cd.yml --repo Frank-609/gym-tracker-app --ref main
+```
+
+The first run failed at the Azure login with `AADSTS700213: No matching federated identity
+record`. GitHub now puts the numeric IDs of the owner and of the repository in the subject of
+its OIDC token (`repo:Frank-609@235042917/gym-tracker-app@1473768161:environment:prod`), so a
+repository created later with the same name cannot reuse the trust. We added these IDs to
+`environments/prod.tfvars`, applied, and ran the workflow again.

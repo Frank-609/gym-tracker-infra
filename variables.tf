@@ -28,6 +28,14 @@ variable "github_repository" {
   type        = string
 }
 
+variable "github_ids" {
+  description = "Numeric IDs of the repository owner and of the app repository (gh api repos/OWNER/NAME)."
+  type = object({
+    owner      = number
+    repository = number
+  })
+}
+
 variable "program_start" {
   description = "Date of week 1, day 1 of the training program (app setting PROGRAM_START)."
   type        = string
