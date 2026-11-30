@@ -1,6 +1,7 @@
 # Logs, traces, alerts, budget and dashboard.
 #   Log Analytics          logs of the web app, the Container Apps environment and Key Vault
 #   Application Insights   requests, exceptions and logs sent by the app (OpenTelemetry)
+#   Dashboard              traffic, errors, latency and how full the plan is (CPU, memory)
 #   Alerts                 site unhealthy, server errors, slow responses, failed syncs,
 #                          data not refreshed (all metric alerts), budget
 
@@ -313,6 +314,26 @@ resource "azurerm_portal_dashboard" "main" {
                   metricVisualization = { displayName = "Health check status (%)" }
                 }]
                 title         = "Health check of /health (%)"
+                titleKind     = 2
+                visualization = { chartType = 2 }
+                timespan      = { relative = { duration = 86400000 }, showUTCTime = false, grain = 1 }
+              } } } }
+            }
+          }
+          "5" = {
+            position = { x = 0, y = 12, colSpan = 12, rowSpan = 4 }
+            metadata = {
+              type   = "Extension/HubsExtension/PartType/MonitorChartPart"
+              inputs = [{ name = "options", isOptional = true }, { name = "sharedTimeRange", isOptional = true }]
+              settings = { content = { options = { chart = {
+                metrics = [for m in ["CpuPercentage", "MemoryPercentage"] : {
+                  resourceMetadata    = { id = azurerm_service_plan.main.id }
+                  name                = m
+                  aggregationType     = 3 # 3 = maximum
+                  namespace           = "microsoft.web/serverfarms"
+                  metricVisualization = { displayName = m == "CpuPercentage" ? "CPU (%)" : "Memory (%)" }
+                }]
+                title         = "How full the App Service plan is (CPU and memory, %)"
                 titleKind     = 2
                 visualization = { chartType = 2 }
                 timespan      = { relative = { duration = 86400000 }, showUTCTime = false, grain = 1 }
