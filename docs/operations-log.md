@@ -249,3 +249,20 @@ record`. GitHub now puts the numeric IDs of the owner and of the repository in t
 its OIDC token (`repo:Frank-609@235042917/gym-tracker-app@1473768161:environment:prod`), so a
 repository created later with the same name cannot reuse the trust. We added these IDs to
 `environments/prod.tfvars`, applied, and ran the workflow again.
+
+## 30 November 2026
+
+### 14. Lock the state storage account
+
+The Terraform state is the only record of which Azure resources belong to the project. If
+its storage account were deleted by mistake, Terraform could no longer update or destroy
+them. The account is created outside Terraform, so the lock is too (it is now part of
+`scripts/bootstrap-state.sh`):
+
+```bash
+az lock create --name keep-terraform-state --lock-type CanNotDelete \
+  --resource-group rg-gym-tracker-tfstate --resource-name sttfgymtrackerf45e9e \
+  --resource-type Microsoft.Storage/storageAccounts --notes "Holds the Terraform state"
+```
+
+Reading and writing the state still works: the lock only blocks deletion.

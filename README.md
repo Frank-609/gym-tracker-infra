@@ -85,8 +85,12 @@ and Docker.
 
 ```bash
 terraform destroy -var-file=environments/prod.tfvars
+az lock delete --name keep-terraform-state --resource-group rg-gym-tracker-tfstate \
+  --resource-name <state account> --resource-type Microsoft.Storage/storageAccounts
 az group delete --name rg-gym-tracker-tfstate
 ```
+
+The state storage account has a delete lock, so it has to be removed on purpose first.
 
 ## Branches and CI
 

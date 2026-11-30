@@ -42,6 +42,12 @@ az role assignment create --assignee "$(az ad signed-in-user show --query id -o 
   --role "Storage Blob Data Contributor" \
   --scope "$(az storage account show --name "$SA" --resource-group "$RG" --query id -o tsv)" --output none
 
+# Losing this account would mean losing track of every resource Terraform manages,
+# so Azure refuses to delete it until the lock is removed on purpose.
+az lock create --name keep-terraform-state --lock-type CanNotDelete \
+  --resource-group "$RG" --resource-name "$SA" --resource-type Microsoft.Storage/storageAccounts \
+  --notes "Holds the Terraform state" --output none
+
 cat > environments/prod.backend.hcl <<EOF
 resource_group_name  = "$RG"
 storage_account_name = "$SA"
