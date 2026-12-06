@@ -8,6 +8,9 @@ that reads a Google Sheet every 15 minutes. Both are built from one Docker image
 Every Azure resource is created by this code. The only manual step is the storage account
 that holds the Terraform state (see "Deploy from scratch").
 
+The Azure resources will be destroyed on 9 December 2026 to stay under our spending limit. After
+that day the website no longer answers, and the steps below create everything again.
+
 The full report is in [docs/report.pdf](docs/report.pdf), with its Word version and the draw.io
 diagrams next to it. Every command run against Azure outside Terraform is listed, with its
 reason, in [docs/operations-log.md](docs/operations-log.md).
