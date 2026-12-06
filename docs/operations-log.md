@@ -266,3 +266,17 @@ az lock create --name keep-terraform-state --lock-type CanNotDelete \
 ```
 
 Reading and writing the state still works: the lock only blocks deletion.
+
+## 6 December 2026
+
+### 15. Start the sync by hand to compare the dashboard
+
+For the report we compared the dashboard before and after week 8 was logged. We did not want to
+wait for the next quarter hour, so we started the sync job by hand, several times between 17:50
+and 19:30 (French time):
+
+```bash
+az containerapp job start --resource-group rg-gym-tracker-prod --name job-gym-tracker-prod-sync
+```
+
+This only runs the normal sync earlier. It changes nothing in the configuration.
