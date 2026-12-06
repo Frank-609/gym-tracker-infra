@@ -8,6 +8,8 @@ that reads a Google Sheet every 15 minutes. Both are built from one Docker image
 Every Azure resource is created by this code. The only manual step is the storage account
 that holds the Terraform state (see "Deploy from scratch").
 
+The website is at https://app-gym-tracker-prod-uor6.azurewebsites.net.
+
 The Azure resources will be destroyed on 9 December 2026 to stay under our spending limit. After
 that day the website no longer answers, and the steps below create everything again.
 
